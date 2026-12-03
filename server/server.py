@@ -1,16 +1,52 @@
 import socket
+import threading
 
-# use the conn/addr variables to keep track of clients
 connectedClients = {}
+clients_lock = threading.Lock()
 
-with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as serversocket:
-    serversocket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    serversocket.bind(("127.0.0.1", 5000))
-    serversocket.listen()
+def handle_client(conn, addr):
+    try:
+        while True:
+            data = conn.recv(1024)
+            if not data:
+                break 
 
+            text = data.decode("utf-8").strip()
+
+            with clients_lock:
+                if conn not in connectedClients:
+                    connectedClients[conn] = {
+                        "username": text,
+                        "ip": addr[0],
+                        "port": addr[1]
+                    }
+                    print(f"[+] Registered {text} from {addr[0]}:{addr[1]}")
+                    conn.sendall(f"Welcome {text}!\n".encode("utf-8"))
+                else:
+                    sender = connectedClients[conn]["username"]
+                    msg = f"[{sender}]: {text}\n".encode("utf-8")
+                    print(msg.decode("utf-8").strip())
+
+                    for client_sock in connectedClients:
+                        if client_sock is not conn:
+                            client_sock.sendall(msg)
+    except ConnectionResetError:
+        pass
+    finally:
+        with clients_lock:
+            user = connectedClients.pop(conn, None)
+        if user:
+            print(f"[-] {user['username']} disconnected")
+        conn.close()
+
+serversocket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+serversocket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+serversocket.bind(("0.0.0.0", 5000))
+serversocket.listen()
+
+print("Server listening on port 5000...")
+
+while True:
     conn, addr = serversocket.accept()
-    with conn:
-        data = conn.recv(1024)
-        if data:
-            print(data.decode("utf-8"))
-            conn.sendall("fuck u too".encode("utf-8"))
+    thread = threading.Thread(target=handle_client, args=(conn, addr), daemon=True) 
+    thread.start()
