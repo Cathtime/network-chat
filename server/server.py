@@ -4,39 +4,30 @@ import threading
 connectedClients = {}
 clients_lock = threading.Lock()
 
+def announceToClients(msg):
+    for client_sock in connectedClients:
+        client_sock.sendall(msg.encode("utf-8"))
+
 def handle_client(conn, addr):
     try:
         while True:
             data = conn.recv(1024)
             if not data:
-                break 
-
+                break
             text = data.decode("utf-8").strip()
 
-            with clients_lock:
-                if conn not in connectedClients:
-                    connectedClients[conn] = {
-                        "username": text,
-                        "ip": addr[0],
-                        "port": addr[1]
-                    }
-                    print(f"[+] Registered {text} from {addr[0]}:{addr[1]}")
-                    conn.sendall(f"Welcome {text}!\n".encode("utf-8"))
-                else:
-                    sender = connectedClients[conn]["username"]
-                    msg = f"[{sender}]: {text}\n".encode("utf-8")
-                    print(msg.decode("utf-8").strip())
-
-                    for client_sock in connectedClients:
-                        if client_sock is not conn:
-                            client_sock.sendall(msg)
+            if conn not in connectedClients:
+                connectedClients[conn] = {"username": text, "ip": addr[0], "port": addr[1]}
+                announceToClients(f"[Server]: {text} joined the chat!\n")
+            else:
+                sender = connectedClients[conn]["username"]
+                announceToClients(f"[{sender}]: {text}\n")
     except ConnectionResetError:
         pass
     finally:
-        with clients_lock:
-            user = connectedClients.pop(conn, None)
+        user = connectedClients.pop(conn, None)
         if user:
-            print(f"[-] {user['username']} disconnected")
+            announceToClients(f"[Server]: {user['username']} left the chat.\n")
         conn.close()
 
 serversocket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
